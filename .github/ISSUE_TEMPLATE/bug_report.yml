@@ -1,0 +1,52 @@
+name: Bug report
+description: A game, Steam or Open Window itself doesn't work as expected.
+labels: [bug]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+
+  - type: input
+    id: game
+    attributes:
+      label: Game or program
+      description: Name and Steam App ID if it's a Steam game, for example "Steep (460920)".
+
+  - type: dropdown
+    id: backend
+    attributes:
+      label: Graphics backend
+      options:
+        - Auto
+        - D3DMetal
+        - DXMT
+        - DXVK
+        - wined3d
+        - Not sure
+
+  - type: input
+    id: mac
+    attributes:
+      label: Mac and macOS version
+      description: For example "MacBook Pro M1 Max, macOS 26.2".
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Open Window version
+      description: The commit you built from (`git rev-parse --short HEAD`).
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: >-
+        Output of `ow logs <bottle> --lines 200`. Remove anything personal first,
+        such as account names or folder paths that contain your name.
+      render: text

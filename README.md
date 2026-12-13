@@ -1,5 +1,8 @@
 # Open Window
 
+[![CI](https://github.com/theodoreiulian/open-window/actions/workflows/ci.yml/badge.svg)](https://github.com/theodoreiulian/open-window/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 Open Window runs Windows Steam and Windows games on Apple Silicon Macs. It is
 free and open source.
 
@@ -96,6 +99,11 @@ macOS also keeps Metal shader caches in its own cache folder. Details are in
 - [PLAN.md](PLAN.md): status and open work
 - [docs/PERF_EXPERIMENTS.md](docs/PERF_EXPERIMENTS.md): performance measurements
 - [docs/teardown/](docs/teardown/): notes on how CrossOver works
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Please report security problems
+privately, as described in [SECURITY.md](SECURITY.md).
 
 ## License
 
