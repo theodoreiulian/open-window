@@ -1,0 +1,17 @@
+# component|version|filename|sha256|url
+wine|26.3.0|crossover-sources-26.3.0.tar.gz|ac99c8ca4b3848f3e81784135f023df266b61c2345726ea55a50b3e030dd6872|https://media.codeweavers.com/pub/crossover/source/crossover-sources-26.3.0.tar.gz
+llvm-mingw|20261202|llvm-mingw-20261202-ucrt-macos-universal.tar.xz|cbf33e0d169989c45f250c01e22f6db85471def1c53474a9b408419de2f2e4fa|https://github.com/mstorsjo/llvm-mingw/releases/download/20261202/llvm-mingw-20261202-ucrt-macos-universal.tar.xz
+nettle|3.10.2|nettle-3.10.2.tar.gz|fe9ff51cb1f2abb5e65a6b8c10a92da0ab5ab6eaf26e7fc2b675c45f1fb519b5|https://ftp.gnu.org/gnu/nettle/nettle-3.10.2.tar.gz
+sdl2|2.32.10|SDL2-2.32.10.tar.gz|5f5993c530f084535c65a6879e9b26ad441169b3e25d789d83287040a9ca5165|https://github.com/libsdl-org/SDL/releases/download/release-2.32.10/SDL2-2.32.10.tar.gz
+libinotify|20240724|libinotify-20240724.tar.gz|5cc3fb7af407b17b7daa871cc98bb882716c4b5c296fadfb66bfe86c37cc599c|https://github.com/libinotify-kqueue/libinotify-kqueue/releases/download/20240724/libinotify-20240724.tar.gz
+dxmt|ca4f7fb1865e8b5bf4e09026ed1763898b2e6709|dxmt-ca4f7fb1865e8b5bf4e09026ed1763898b2e6709.tar.gz|aaf410518546b9aad31655c62b80a341988d6d9a57ce3f6d5d9644a7e798b17e|https://codeload.github.com/3Shain/dxmt/tar.gz/ca4f7fb1865e8b5bf4e09026ed1763898b2e6709
+dxvk|1.10.3-20230507-repack|dxvk-macOS-async-v1.10.3-20230507-repack-builtin.tar.gz|810b1e5caf8ce975b784fae866a130ad23fa0ea233b0e5609cbc4a45f3ef6f00|https://github.com/Gcenx/DXVK-macOS/releases/download/v1.10.3-20230507-repack/dxvk-macOS-async-v1.10.3-20230507-repack-builtin.tar.gz
+moltenvk|1.4.2|MoltenVK-macos.tar|f95765a6229cb7b915990a2890ce12ebe36a730b021545d3d52ae69ce4c4024e|https://github.com/KhronosGroup/MoltenVK/releases/download/v1.4.2/MoltenVK-macos.tar
+freetype|2.14.2|freetype-2.14.2.tar.gz|752c2671f85c54a84b7f0dd2b5cd26b6b741117033886ffbc5ac89a68464b848|https://download.savannah.gnu.org/releases/freetype/freetype-2.14.2.tar.gz
+bison|3.8.2|bison-3.8.2.tar.xz|9bba0214ccf7f1079c5d59210045227bcf619519840ebfa80cd3849cff5a5bf2|https://ftp.gnu.org/gnu/bison/bison-3.8.2.tar.xz
+dxmt-llvm|15.0.7|llvm-15.0.7.src.tar.xz|4ad8b2cc8003c86d0078d15d987d84e3a739f24aae9033865c027abae93ee7a4|https://github.com/llvm/llvm-project/releases/download/llvmorg-15.0.7/llvm-15.0.7.src.tar.xz
+dxmt-directx|9df86f2341616ef1888ae59919feaa6d4fad693d|mingw-directx-9df86f2341616ef1888ae59919feaa6d4fad693d.tar.gz|9c1b8bbfd2d6c758fac4d93c2808a46bc1eee429fe656b4f21b29e02615aa8aa|https://codeload.github.com/misyltoad/mingw-directx-headers/tar.gz/9df86f2341616ef1888ae59919feaa6d4fad693d
+dxmt-nvapi|d08488fcc82eef313b0464db37d2955709691e94|nvapi-d08488fcc82eef313b0464db37d2955709691e94.tar.gz|436936c965f711f743c8606cb7c2621736cecf41e0fd6557555b2f1903b0350f|https://codeload.github.com/NVIDIA/nvapi/tar.gz/d08488fcc82eef313b0464db37d2955709691e94
+meson|1.10.0|meson-1.10.0.tar.gz|8071860c1f46a75ea34801490fd1c445c9d75147a65508cd3a10366a7006cc1c|https://files.pythonhosted.org/packages/45/76/c2f4cff5dabcd64711bd327dd00fd22ec603bed6a928dd5d058044d568d8/meson-1.10.0.tar.gz
+dxmt-llvm-cmake|15.0.7|cmake-15.0.7.src.tar.xz|8986f29b634fdaa9862eedda78513969fe9788301c9f2d938f4c10a3e7a3e7ea|https://github.com/llvm/llvm-project/releases/download/llvmorg-15.0.7/cmake-15.0.7.src.tar.xz
+dxmt-metal|27B47|metal-toolchain-27B47.aar|fcea0f3c0b038950bfe1c838ec05af56589b62591c9f9892457bfc1e2b6513d9|https://updates.cdn-apple.com/MobileAssets2026/mobileassets/022-22478/8A094E5D-0597-4526-BA3F-A3C56614D1E5/com_apple_MobileAsset_MetalToolchain/0FA81854-B432-47C5-9913-0A496FDCAC4B.aar

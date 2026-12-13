@@ -1,0 +1,89 @@
+From: Open Window contributors
+Subject: [PATCH] d3d11: use supported MSAA counts for Steep
+
+Local workaround for https://github.com/3Shain/dxmt/issues/244, against
+ca4f7fb1865e8b5bf4e09026ed1763898b2e6709 (v0.81).
+PR #243 was read as reference; this patch is independently written.
+Preserve the legacy texture path for counts of 1 or less. Keep supported
+counts unchanged; Steep alone falls back to the highest supported lower count. CheckMultisampleQualityLevels[1] uses the same
+resolver. CheckFeatureSupport's format flags have no sample-count input
+and remain unchanged: the fallback still creates a multisample texture.
+This does not emulate shader accesses to nonexistent samples.
+License: LGPL-2.1-or-later, like the modified DXMT files.
+
+--- a/src/d3d11/d3d11_device.hpp
++++ b/src/d3d11/d3d11_device.hpp
+@@ -1,5 +1,6 @@
+ #pragma once
+ 
++#include "config/config.hpp"
+ #include "com/com_guid.hpp"
+ #include "com/com_pointer.hpp"
+ #include "d3d11_3.h"
+@@ -64,6 +65,22 @@
+ 
+   virtual unsigned int GetDirectXVersion() = 0;
+ 
++  // Keep the advertised counts and the texture descriptor on the same fallback path.
++  UINT ResolveSampleCount(UINT requested) {
++    if (!requested || requested > D3D11_MAX_MULTISAMPLE_SAMPLE_COUNT)
++      return 0;
++    if (requested == 1)
++      return 1;
++    auto metal = GetMTLDevice();
++    if (metal.supportsTextureSampleCount(requested))
++      return requested;
++    if (Config::getInstance().getOption<bool>("d3d11.clampUnsupportedSampleCount", false))
++      for (UINT count = requested - 1; count; --count)
++        if (metal.supportsTextureSampleCount(count))
++          return count;
++    return 0;
++  }
++
+   d3d11_device_mutex mutex;
+ };
+ 
+--- a/src/d3d11/d3d11_device.cpp
++++ b/src/d3d11/d3d11_device.cpp
+@@ -827,7 +827,7 @@
+     // seems some pixel format doesn't support MSAA
+     // https://developer.apple.com/metal/Metal-Feature-Set-Tables.pdf
+ 
+-    if (GetMTLDevice().supportsTextureSampleCount(SampleCount)) {
++    if (ResolveSampleCount(SampleCount)) {
+       *pNumQualityLevels = 1; // always 1: in metal there is no concept of
+                               // Quality Level (so is it in vulkan iirc)
+     }
+--- a/src/d3d11/d3d11_resource_helper.cpp
++++ b/src/d3d11/d3d11_resource_helper.cpp
+@@ -432,11 +432,16 @@
+       }
+     } else {
+       if (SampleCount > 1) {
+-        if (!pDevice->GetMTLDevice().supportsTextureSampleCount(SampleCount)) {
+-          ERR("CreateMTLTextureDescriptorInternal: sample count ", SampleCount,
+-              " is not supported.");
++        UINT resolved = pDevice->ResolveSampleCount(SampleCount);
++        if (!resolved) {
++          ERR("CreateMTLTextureDescriptorInternal: sample count ", SampleCount, " is not supported.");
+           return E_INVALIDARG;
+         }
++        if (resolved != SampleCount)
++          WARN("CreateMTLTextureDescriptorInternal: sample count ", SampleCount, " clamped to ", resolved);
++        SampleCount = resolved;
++      }
++      if (SampleCount > 1) {
+         if (ArraySize > 1) {
+           pDescOut->type = WMTTextureType2DMultisampleArray;
+           pDescOut->array_length = ArraySize;
+--- a/src/util/config/config.cpp
++++ b/src/util/config/config.cpp
+@@ -41,6 +41,8 @@
+ 
+ 
+   const static ProfileList g_profiles = {{
++    // Steep assumes its unchecked 8x texture allocation succeeds (upstream #244).
++    { R"(\\steep\.exe$)", {{{ "d3d11.clampUnsupportedSampleCount", "True" }}} },
+     { R"(\\(GenshinImpact|YuanShen|ZenlessZoneZero)\.exe$)", {{
+       { "dxgi.customDeviceDesc",   "AMD Radeon Pro 5300M" },
+       { "dxgi.customVendorId",     "1002" },

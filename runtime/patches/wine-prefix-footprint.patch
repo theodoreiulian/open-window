@@ -1,0 +1,91 @@
+--- a/dlls/ntdll/unix/server.c
++++ b/dlls/ntdll/unix/server.c
+@@ -1305,7 +1305,7 @@
+ {
+     char *dir = NULL;
+ 
+-#ifdef __ANDROID__  /* there's no /tmp dir on Android */
++#if defined(__ANDROID__) || defined(__APPLE__)
+     asprintf( &dir, "%s/.wineserver/server-%llx-%llx", config_dir, (unsigned long long)dev, (unsigned long long)ino );
+ #else
+     asprintf( &dir, "/tmp/.wine-%u/server-%llx-%llx", getuid(), (unsigned long long)dev, (unsigned long long)ino );
+@@ -1351,7 +1351,6 @@
+     {
+         mkdir( "drive_c", 0777 );
+         symlink( "../drive_c", "dosdevices/c:" );
+-        symlink( "/", "dosdevices/z:" );
+     }
+     else if (errno != EEXIST) fatal_perror( "cannot create %s/dosdevices", config_dir );
+ 
+@@ -1494,7 +1493,7 @@
+         stat( config_dir, &st );
+         server_dir = init_server_dir( st.st_dev, st.st_ino );
+     }
+-    kret = bootstrap_look_up(bootstrap_port, server_dir, &wineserver_port);
++    kret = bootstrap_look_up(bootstrap_port, strrchr( server_dir, '/' ) + 1, &wineserver_port);
+     if (kret != KERN_SUCCESS)
+         fatal_error( "cannot find the server port: 0x%08x\n", kret );
+ 
+--- a/server/request.c
++++ b/server/request.c
+@@ -640,7 +640,7 @@
+ 
+     /* create the base directory if needed */
+ 
+-#ifdef __ANDROID__  /* there's no /tmp dir on Android */
++#if defined(__ANDROID__) || defined(__APPLE__)
+     if (asprintf( &base_dir, "%s/.wineserver", config_dir ) == -1)
+         fatal_error( "out of memory\n" );
+ #else
+--- a/server/mach.c
++++ b/server/mach.c
+@@ -25,6 +25,7 @@
+ #include <stdio.h>
+ #include <signal.h>
+ #include <stdarg.h>
++#include <string.h>
+ #include <sys/types.h>
+ #include <unistd.h>
+ #ifdef HAVE_SYS_SYSCTL_H
+@@ -109,7 +109,7 @@
+                                  server_mach_port,
+                                  MACH_MSG_TYPE_MAKE_SEND ) != KERN_SUCCESS)
+             fatal_error( "Error inserting rights\n" );
+-    if (bootstrap_register2( bp, server_dir, server_mach_port, 0 ) != KERN_SUCCESS)
++    if (bootstrap_register2( bp, strrchr( server_dir, '/' ) + 1, server_mach_port, 0 ) != KERN_SUCCESS)
+         fatal_error( "Can't check in server_mach_port\n" );
+     mach_port_deallocate( mach_task_self(), bp );
+ }
+--- a/dlls/ntdll/unix/loader.c
++++ b/dlls/ntdll/unix/loader.c
+@@ -679,7 +679,7 @@
+      * When the preloader is not being used, WINEDLLPATH needs to be set correctly for
+      * the loader to find ntdll.so, so don't even attempt this unless WINEDLLPATH is set.
+      */
+-    if (getenv("WINEDLLPATH"))
++    if (getenv("OW_ENABLE_LOADER_LINKS") && getenv("WINEDLLPATH"))
+         replace_wineloader_path_with_link( &(argv[1]), image_path );
+ #endif
+ 
+--- a/dlls/shell32/shellpath.c
++++ b/dlls/shell32/shellpath.c
+@@ -2776,6 +2776,8 @@
+     UNICODE_STRING nt_name;
+     char *target = NULL;
+     HANDLE mgr;
++
++    if (!getenv("OW_ENABLE_HOST_SHELL_LINKS")) return;
+ 
+     if ((mgr = CreateFileW( MOUNTMGR_DOS_DEVICE_NAME, GENERIC_READ | GENERIC_WRITE,
+                             FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING,
+--- a/dlls/mountmgr.sys/unixlib.c
++++ b/dlls/mountmgr.sys/unixlib.c
+@@ -184,7 +184,7 @@
+ 
+ static NTSTATUS run_loop( void *args )
+ {
+-    run_diskarbitration_loop();
++    if (getenv("OW_ENABLE_HOST_VOLUMES")) run_diskarbitration_loop();
+     run_dbus_loop();
+     return STATUS_SUCCESS;
+ }

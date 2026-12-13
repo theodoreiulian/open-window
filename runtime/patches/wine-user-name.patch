@@ -1,0 +1,94 @@
+--- a/dlls/advapi32/advapi.c
++++ b/dlls/advapi32/advapi.c
+@@ -39,6 +39,26 @@
+ #include "advapi32_misc.h"
+ 
+ WINE_DEFAULT_DEBUG_CHANNEL(advapi);
++
++/* Open Window: CrossOver Hack 12735 reports a fixed user name. OW_WINDOWS_USER
++ * replaces "crossover" when it holds 1 to 20 characters from A-Z, a-z, 0-9, '.',
++ * '_' and '-' and is not only periods. Keep in sync with dlls/shell32/shellpath.c. */
++static const WCHAR *ow_windows_user( WCHAR buffer[21] )
++{
++    DWORD len = GetEnvironmentVariableW( L"OW_WINDOWS_USER", buffer, 21 ), i;
++    BOOL periods = TRUE;
++
++    if (!len || len > 20) return L"crossover";
++    for (i = 0; i < len; i++)
++    {
++        WCHAR c = buffer[i];
++        if (c != '.') periods = FALSE;
++        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
++              c == '.' || c == '_' || c == '-'))
++            return L"crossover";
++    }
++    return periods ? L"crossover" : buffer;
++}
+ 
+ /******************************************************************************
+  * GetUserNameA [ADVAPI32.@]
+@@ -51,8 +71,10 @@
+     /* CrossOver Hack 12735: Use a consistent username */
+     if (!getenv( "CX_REPORT_REAL_USERNAME" ))
+     {
+-        len = sizeof("crossover");
+-        if ((ret = (len <= *size))) strcpy( name, "crossover" );
++        WCHAR buffer[21];
++        const WCHAR *user = ow_windows_user( buffer );
++        len = wcslen( user ) + 1;
++        if ((ret = (len <= *size))) WideCharToMultiByte( CP_ACP, 0, user, -1, name, len, NULL, NULL );
+         else SetLastError( ERROR_INSUFFICIENT_BUFFER );
+         *size = len;
+         return ret;
+@@ -76,8 +98,10 @@
+     /* CrossOver Hack 12735: Use a consistent username */
+     if (!getenv( "CX_REPORT_REAL_USERNAME" ))
+     {
+-        len = ARRAY_SIZE( L"crossover" );
+-        if ((ret = (len <= *size))) wcscpy( name, L"crossover" );
++        WCHAR buffer[21];
++        const WCHAR *user = ow_windows_user( buffer );
++        len = wcslen( user ) + 1;
++        if ((ret = (len <= *size))) wcscpy( name, user );
+         else SetLastError( ERROR_INSUFFICIENT_BUFFER );
+         *size = len;
+         return ret;
+--- a/dlls/shell32/shellpath.c	2026-12-08 22:13:45
++++ b/dlls/shell32/shellpath.c	2026-12-08 22:14:40
+@@ -56,6 +56,26 @@
+ 
+ WINE_DEFAULT_DEBUG_CHANNEL(shell);
+ 
++/* Open Window: CrossOver Hack 12735 reports a fixed user name. OW_WINDOWS_USER
++ * replaces "crossover" when it holds 1 to 20 characters from A-Z, a-z, 0-9, '.',
++ * '_' and '-' and is not only periods. Keep in sync with dlls/advapi32/advapi.c. */
++static const WCHAR *ow_windows_user( WCHAR buffer[21] )
++{
++    DWORD len = GetEnvironmentVariableW( L"OW_WINDOWS_USER", buffer, 21 ), i;
++    BOOL periods = TRUE;
++
++    if (!len || len > 20) return L"crossover";
++    for (i = 0; i < len; i++)
++    {
++        WCHAR c = buffer[i];
++        if (c != '.') periods = FALSE;
++        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
++              c == '.' || c == '_' || c == '-'))
++            return L"crossover";
++    }
++    return periods ? L"crossover" : buffer;
++}
++
+ static const BOOL is_win64 = sizeof(void *) > sizeof(int);
+ 
+ /*
+@@ -2633,7 +2653,8 @@
+         else if (!wcsnicmp(szTemp, L"%USERPROFILE%", lstrlenW(L"%USERPROFILE%")))
+         {
+             /* CrossOver Hack 12735 */
+-            static const WCHAR userName[] = {'c','r','o','s','s','o','v','e','r',0};
++            WCHAR buffer[21];
++            const WCHAR *userName = ow_windows_user( buffer );
+ 
+             lstrcpyW(szDest, szProfilesPrefix);
+             PathAppendW(szDest, userName);

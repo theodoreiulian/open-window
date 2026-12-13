@@ -1,0 +1,70 @@
+{
+  "schemaVersion": 1,
+  "entries": [
+    {
+      "id": "steam-client",
+      "match": {
+        "exeName": "steam.exe"
+      },
+      "env": {},
+      "dllOverrides": {
+        "winemenubuilder.exe": "d"
+      },
+      "arguments": [],
+      "notes": "Baseline Windows Steam client profile (open-source default). No msync or avx here: MSync is a mode of the bottle's wineserver, and Steam's environment, AVX included, reaches every game it starts, so both come from the bottle. Pinning them here kept Steam on AVX with the bottle's AVX off, and made Steam exit with the bottle's MSync off (docs/PERF_EXPERIMENTS.md)."
+    },
+    {
+      "id": "steamwebhelper",
+      "match": {
+        "exeName": "steamwebhelper.exe"
+      },
+      "env": {},
+      "dllOverrides": {
+        "winemenubuilder.exe": "d"
+      },
+      "arguments": [],
+      "appendArguments": [
+        "--no-sandbox",
+        "--in-process-gpu",
+        "--disable-gpu"
+      ],
+      "notes": "Steam CEF helper. Steam starts it, so the runtime hook appends the arguments. With an out-of-process GPU, Chromium's compositor paints the browser process's window from the GPU process; Wine's Mac driver keeps window surfaces per process, so the Steam windows stay black. Matches CrossOver 26.3's observable command line for every steamwebhelper.exe. See docs/STEAM_BLACK_WINDOW.md."
+    },
+    {
+      "id": "ubisoft-connect-webcore",
+      "match": {
+        "exeName": "UplayWebCore.exe"
+      },
+      "appendArguments": [
+        "--no-sandbox",
+        "--in-process-gpu",
+        "--disable-gpu"
+      ],
+      "notes": "Ubisoft Connect's embedded Chromium (CEF). Same failure as Steam's steamwebhelper: Chromium's out-of-process GPU compositor paints into another process's HWND, which Wine's Mac driver cannot show, so windows stay black. Keep compositing in the browser process. See docs/STEAM_BLACK_WINDOW.md.",
+      "env": {},
+      "dllOverrides": {},
+      "arguments": []
+    },
+    {
+      "id": "ubisoft-connect-icu",
+      "match": {
+        "exeName": "upc.exe"
+      },
+      "env": {
+        "OPENWINDOW_ICU": "1"
+      },
+      "notes": "Ubisoft Connect (upc.exe) uses the MSVC C++ library's std::chrono time zone database, which loads Windows' System32\\icu.dll and throws std::system_error when it is missing. Uncaught, it ends upc.exe, and every Ubisoft game started from Steam then exits (Steep exits with code 42). OPENWINDOW_ICU=1 enables the runtime's icu.dll, which forwards to the host ICU, in this process. See docs/STEEP.md.",
+      "dllOverrides": {},
+      "arguments": [],
+      "appendArguments": []
+    },
+    {
+      "id": "steep-d3dmetal",
+      "match": {
+        "exeName": "Steep.exe"
+      },
+      "graphicsBackend": "d3dmetal",
+      "notes": "Steep (Steam app 460920). Stays on D3DMetal 3.0 (user's decision, 2026-12-13); patched DXMT is opt-in. Source-built DXMT 0.81 with runtime/patches/dxmt-steep-msaa.patch now runs Steep (upstream 3Shain/dxmt#244), and on the title screen it was faster: 152.1 FPS (sd 0.8) vs 143.7 (sd 1.3), +5.8% (2026-12-13, M1 Max). But it used 73% more CPU (525% vs 303%), its 0.1% low fell from 71.8 to 60.2 FPS, and the HUD showed more GPU time per frame (6.1-6.4 ms vs 5.8-6.0 ms). In the world Steep is GPU-bound (about 12 of 14 ms) and already uses about 4.2 cores on D3DMetal, so the title-screen gain may not carry over, and in-world rendering with clamped MSAA is unverified. To try DXMT: ow game set steam 460920 backend dxmt (ow game reset steam 460920 to undo). MetalFX (DXMT_METALFX_SPATIAL_SWAPCHAIN) is a sharpness option at 2-4% FPS cost. See docs/PERF_EXPERIMENTS.md section 9."
+    }
+  ]
+}

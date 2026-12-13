@@ -1,0 +1,811 @@
+--- a/configure
++++ b/configure
+@@ -1190,6 +1190,7 @@
+ enable_iccvid
+ enable_icmp
+ enable_icmui
++enable_icu
+ enable_ieframe
+ enable_ieproxy
+ enable_iertutil
+@@ -22809,6 +22810,7 @@
+ wine_fn_config_makefile dlls/icmp enable_icmp
+ wine_fn_config_makefile dlls/icmui enable_icmui
+ wine_fn_config_makefile dlls/icmui/tests enable_tests
++wine_fn_config_makefile dlls/icu enable_icu
+ wine_fn_config_makefile dlls/ieframe enable_ieframe
+ wine_fn_config_makefile dlls/ieframe/tests enable_tests
+ wine_fn_config_makefile dlls/ieproxy enable_ieproxy
+--- a/configure.ac
++++ b/configure.ac
+@@ -2806,6 +2806,7 @@
+ WINE_CONFIG_MAKEFILE(dlls/icmp)
+ WINE_CONFIG_MAKEFILE(dlls/icmui)
+ WINE_CONFIG_MAKEFILE(dlls/icmui/tests)
++WINE_CONFIG_MAKEFILE(dlls/icu)
+ WINE_CONFIG_MAKEFILE(dlls/ieframe)
+ WINE_CONFIG_MAKEFILE(dlls/ieframe/tests)
+ WINE_CONFIG_MAKEFILE(dlls/ieproxy)
+--- a/dlls/icu/Makefile.in
++++ b/dlls/icu/Makefile.in
+@@ -0,0 +1,6 @@
++MODULE    = icu.dll
++UNIXLIB   = icu.so
++
++SOURCES = \
++	icu_main.c \
++	unixlib.c
+--- a/dlls/icu/icu.spec
++++ b/dlls/icu/icu.spec
+@@ -0,0 +1,17 @@
++# Time zone subset of the ICU C API that Windows 10 1903+ ships as
++# System32\icu.dll. The MSVC STL (std::chrono::get_tzdb, current_zone,
++# zoned_time) resolves these functions by name.
++@ cdecl ucal_close(ptr)
++@ cdecl ucal_get(ptr long ptr)
++@ cdecl ucal_getCanonicalTimeZoneID(ptr long ptr long ptr ptr)
++@ cdecl ucal_getDefaultTimeZone(ptr long ptr)
++@ cdecl ucal_getTZDataVersion(ptr)
++@ cdecl ucal_getTimeZoneDisplayName(ptr long str ptr long ptr)
++@ cdecl ucal_getTimeZoneTransitionDate(ptr long ptr ptr)
++@ cdecl ucal_inDaylightTime(ptr ptr)
++@ cdecl ucal_open(ptr long str long ptr)
++@ cdecl ucal_openTimeZoneIDEnumeration(long str ptr ptr)
++@ cdecl ucal_setMillis(ptr double ptr)
++@ cdecl uenum_close(ptr)
++@ cdecl uenum_count(ptr ptr)
++@ cdecl uenum_unext(ptr ptr ptr)
+--- a/dlls/icu/icu_main.c
++++ b/dlls/icu/icu_main.c
+@@ -0,0 +1,363 @@
++/*
++ * ICU time zone functions (icu.dll)
++ * ICU time zone functions, forwarded to the host ICU
++ *
++ * Copyright 2026 Open Window contributors
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with this library; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
++ */
++
++/* Windows 10 1903 and later ship the ICU C API as System32\icu.dll. The MSVC
++ * C++ library loads it with LoadLibraryExW(L"icu.dll", NULL,
++ * LOAD_LIBRARY_SEARCH_SYSTEM32) for std::chrono::get_tzdb() and
++ * current_zone(), and throws std::system_error when it is missing. This module
++ * implements the functions the library resolves by forwarding them to the
++ * host ICU.
++ *
++ * Applications that find icu.dll may also expect the rest of the ICU API.
++ * .NET 5 and later, for example, abort when a required ICU symbol is missing.
++ * The module therefore loads only in processes whose native environment sets
++ * OPENWINDOW_ICU=1; elsewhere DllMain fails and icu.dll stays unavailable, as
++ * before. */
++
++#include <stdarg.h>
++#include <stdint.h>
++#include <stdlib.h>
++
++#include "windef.h"
++#include "winbase.h"
++#include "winternl.h"
++#include "icu.h"
++#include "wine/debug.h"
++
++#include "unixlib.h"
++
++WINE_DEFAULT_DEBUG_CHANNEL(icu);
++
++#ifndef U_FAILURE
++#define U_FAILURE(status) ((status) > U_ZERO_ERROR)
++#endif
++
++struct calendar
++{
++    UINT64 handle;
++};
++
++struct UEnumeration
++{
++    UINT64 handle;
++    UChar *buffer;
++    int32_t capacity;
++};
++
++static UINT64 addr( const void *ptr )
++{
++    return (ULONG_PTR)ptr;
++}
++
++static UINT64 calendar_handle( const UCalendar *cal )
++{
++    return ((const struct calendar *)cal)->handle;
++}
++
++static BOOL failed( const UErrorCode *status )
++{
++    return !status || U_FAILURE( *status );
++}
++
++static const char *debugstr_uchar( const UChar *str, int32_t len )
++{
++    return debugstr_wn( (const WCHAR *)str, len < 0 ? -1 : len );
++}
++
++void __cdecl ucal_close( UCalendar *cal )
++{
++    struct icu_params params = { 0 };
++
++    TRACE( "%p\n", cal );
++    if (!cal) return;
++    params.handle = calendar_handle( cal );
++    ICU_CALL( ucal_close, &params );
++    free( cal );
++}
++
++int32_t __cdecl ucal_get( const UCalendar *cal, UCalendarDateFields field, UErrorCode *status )
++{
++    struct icu_params params = { 0 };
++
++    if (failed( status )) return 0;
++    if (!cal)
++    {
++        *status = U_ILLEGAL_ARGUMENT_ERROR;
++        return 0;
++    }
++    params.handle = calendar_handle( cal );
++    params.arg[0] = field;
++    params.arg[1] = addr( status );
++    ICU_CALL( ucal_get, &params );
++    TRACE( "%p, %d -> %d, status %d\n", cal, field, (int32_t)params.ret, *status );
++    return (int32_t)params.ret;
++}
++
++int32_t __cdecl ucal_getCanonicalTimeZoneID( const UChar *id, int32_t len, UChar *result, int32_t capacity,
++                                             UBool *is_system_id, UErrorCode *status )
++{
++    struct icu_params params = { 0 };
++
++    if (failed( status )) return 0;
++    params.arg[0] = addr( id );
++    params.arg[1] = len;
++    params.arg[2] = addr( result );
++    params.arg[3] = capacity;
++    params.arg[4] = addr( is_system_id );
++    params.arg[5] = addr( status );
++    ICU_CALL( ucal_getCanonicalTimeZoneID, &params );
++    TRACE( "%s -> %d, status %d\n", debugstr_uchar( id, len ), (int32_t)params.ret, *status );
++    return (int32_t)params.ret;
++}
++
++int32_t __cdecl ucal_getDefaultTimeZone( UChar *result, int32_t capacity, UErrorCode *status )
++{
++    struct icu_params params = { 0 };
++
++    if (failed( status )) return 0;
++    params.arg[0] = addr( result );
++    params.arg[1] = capacity;
++    params.arg[2] = addr( status );
++    ICU_CALL( ucal_getDefaultTimeZone, &params );
++    TRACE( "-> %d, status %d\n", (int32_t)params.ret, *status );
++    return (int32_t)params.ret;
++}
++
++const char * __cdecl ucal_getTZDataVersion( UErrorCode *status )
++{
++    static char version[32];
++    struct icu_params params = { 0 };
++
++    if (failed( status )) return NULL;
++    params.arg[0] = addr( version );
++    params.arg[1] = sizeof(version);
++    params.arg[2] = addr( status );
++    ICU_CALL( ucal_getTZDataVersion, &params );
++    if (!params.ret && !U_FAILURE( *status )) *status = U_INTERNAL_PROGRAM_ERROR;
++    TRACE( "-> %s, status %d\n", debugstr_a( version ), *status );
++    return U_FAILURE( *status ) ? NULL : version;
++}
++
++int32_t __cdecl ucal_getTimeZoneDisplayName( const UCalendar *cal, UCalendarDisplayNameType type,
++                                             const char *locale, UChar *result, int32_t length,
++                                             UErrorCode *status )
++{
++    struct icu_params params = { 0 };
++
++    if (failed( status )) return 0;
++    if (!cal)
++    {
++        *status = U_ILLEGAL_ARGUMENT_ERROR;
++        return 0;
++    }
++    params.handle = calendar_handle( cal );
++    params.arg[0] = type;
++    params.arg[1] = addr( locale );
++    params.arg[2] = addr( result );
++    params.arg[3] = length;
++    params.arg[4] = addr( status );
++    ICU_CALL( ucal_getTimeZoneDisplayName, &params );
++    TRACE( "%p, %d, %s -> %d, status %d\n", cal, type, debugstr_a( locale ), (int32_t)params.ret, *status );
++    return (int32_t)params.ret;
++}
++
++UBool __cdecl ucal_getTimeZoneTransitionDate( const UCalendar *cal, UTimeZoneTransitionType type,
++                                              UDate *transition, UErrorCode *status )
++{
++    struct icu_params params = { 0 };
++
++    if (failed( status )) return FALSE;
++    if (!cal || !transition)
++    {
++        *status = U_ILLEGAL_ARGUMENT_ERROR;
++        return FALSE;
++    }
++    params.handle = calendar_handle( cal );
++    params.arg[0] = type;
++    params.arg[1] = addr( transition );
++    params.arg[2] = addr( status );
++    ICU_CALL( ucal_getTimeZoneTransitionDate, &params );
++    TRACE( "%p, %d -> %d, status %d\n", cal, type, (int)params.ret, *status );
++    return params.ret != 0;
++}
++
++UBool __cdecl ucal_inDaylightTime( const UCalendar *cal, UErrorCode *status )
++{
++    struct icu_params params = { 0 };
++
++    if (failed( status )) return FALSE;
++    if (!cal)
++    {
++        *status = U_ILLEGAL_ARGUMENT_ERROR;
++        return FALSE;
++    }
++    params.handle = calendar_handle( cal );
++    params.arg[0] = addr( status );
++    ICU_CALL( ucal_inDaylightTime, &params );
++    return params.ret != 0;
++}
++
++UCalendar * __cdecl ucal_open( const UChar *zone, int32_t len, const char *locale, UCalendarType type,
++                               UErrorCode *status )
++{
++    struct icu_params params = { 0 };
++    struct calendar *cal;
++
++    TRACE( "%s, %s, %d\n", debugstr_uchar( zone, len ), debugstr_a( locale ), type );
++    if (failed( status )) return NULL;
++    if (!(cal = malloc( sizeof(*cal) )))
++    {
++        *status = U_MEMORY_ALLOCATION_ERROR;
++        return NULL;
++    }
++    params.arg[0] = addr( zone );
++    params.arg[1] = len;
++    params.arg[2] = addr( locale );
++    params.arg[3] = type;
++    params.arg[4] = addr( status );
++    ICU_CALL( ucal_open, &params );
++    if (!params.ret)
++    {
++        free( cal );
++        return NULL;
++    }
++    cal->handle = params.ret;
++    return (UCalendar *)cal;
++}
++
++UEnumeration * __cdecl ucal_openTimeZoneIDEnumeration( USystemTimeZoneType type, const char *region,
++                                                       const int32_t *raw_offset, UErrorCode *status )
++{
++    struct icu_params params = { 0 };
++    UEnumeration *en;
++
++    TRACE( "%d, %s, %p\n", type, debugstr_a( region ), raw_offset );
++    if (failed( status )) return NULL;
++    if (!(en = calloc( 1, sizeof(*en) )) || !(en->buffer = malloc( 64 * sizeof(UChar) )))
++    {
++        free( en );
++        *status = U_MEMORY_ALLOCATION_ERROR;
++        return NULL;
++    }
++    en->capacity = 64;
++    params.arg[0] = type;
++    params.arg[1] = addr( region );
++    params.arg[2] = addr( raw_offset );
++    params.arg[3] = addr( status );
++    ICU_CALL( ucal_openTimeZoneIDEnumeration, &params );
++    if (!params.ret)
++    {
++        if (!U_FAILURE( *status )) *status = U_MEMORY_ALLOCATION_ERROR;
++        free( en->buffer );
++        free( en );
++        return NULL;
++    }
++    en->handle = params.ret;
++    return en;
++}
++
++void __cdecl ucal_setMillis( UCalendar *cal, UDate date, UErrorCode *status )
++{
++    struct icu_params params = { 0 };
++
++    if (failed( status )) return;
++    if (!cal)
++    {
++        *status = U_ILLEGAL_ARGUMENT_ERROR;
++        return;
++    }
++    params.handle = calendar_handle( cal );
++    params.arg[0] = addr( status );
++    params.date = date;
++    ICU_CALL( ucal_setMillis, &params );
++}
++
++void __cdecl uenum_close( UEnumeration *en )
++{
++    struct icu_params params = { 0 };
++
++    TRACE( "%p\n", en );
++    if (!en) return;
++    params.handle = en->handle;
++    ICU_CALL( uenum_close, &params );
++    free( en->buffer );
++    free( en );
++}
++
++int32_t __cdecl uenum_count( UEnumeration *en, UErrorCode *status )
++{
++    struct icu_params params = { 0 };
++
++    if (!en || failed( status )) return 0;
++    params.handle = en->handle;
++    params.arg[0] = addr( status );
++    ICU_CALL( uenum_count, &params );
++    TRACE( "%p -> %d, status %d\n", en, (int32_t)params.ret, *status );
++    return (int32_t)params.ret;
++}
++
++const UChar * __cdecl uenum_unext( UEnumeration *en, int32_t *result_length, UErrorCode *status )
++{
++    struct icu_params params = { 0 };
++    int32_t length;
++
++    if (!en || failed( status )) return NULL;
++    params.handle = en->handle;
++    params.arg[0] = addr( en->buffer );
++    params.arg[1] = en->capacity;
++    params.arg[2] = addr( status );
++    ICU_CALL( uenum_unext, &params );
++    if (params.ret == (UINT64)-1) return NULL;
++    length = (int32_t)params.ret;
++    if (length >= en->capacity)
++    {
++        UChar *buffer = realloc( en->buffer, (length + 1) * sizeof(UChar) );
++
++        if (!buffer)
++        {
++            *status = U_MEMORY_ALLOCATION_ERROR;
++            return NULL;
++        }
++        en->buffer = buffer;
++        en->capacity = length + 1;
++        params.arg[0] = addr( en->buffer );
++        params.arg[1] = en->capacity;
++        ICU_CALL( uenum_copy_last, &params );
++    }
++    if (result_length) *result_length = length;
++    return en->buffer;
++}
++
++BOOL WINAPI DllMain( HINSTANCE instance, DWORD reason, void *reserved )
++{
++    switch (reason)
++    {
++    case DLL_PROCESS_ATTACH:
++        DisableThreadLibraryCalls( instance );
++        if (__wine_init_unix_call() || ICU_CALL( icu_init, NULL ))
++        {
++            TRACE( "icu.dll is not enabled in this process\n" );
++            return FALSE;
++        }
++        break;
++    }
++    return TRUE;
++}
+--- a/dlls/icu/unixlib.c
++++ b/dlls/icu/unixlib.c
+@@ -0,0 +1,320 @@
++/*
++ * ICU time zone functions, Unix side: calls the host ICU
++ *
++ * Copyright 2026 Open Window contributors
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with this library; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
++ */
++
++#if 0
++#pragma makedep unix
++#endif
++
++#include "config.h"
++
++#include <dlfcn.h>
++#include <stdarg.h>
++#include <stdint.h>
++#include <stdlib.h>
++#include <string.h>
++
++#include "ntstatus.h"
++#define WIN32_NO_STATUS
++#include "windef.h"
++#include "winternl.h"
++#include "wine/debug.h"
++
++#include "unixlib.h"
++
++WINE_DEFAULT_DEBUG_CHANNEL(icu);
++
++/* Host ICU types. The values of the enumerations match Windows' icu.h. */
++typedef uint16_t UChar;
++typedef int UErrorCode;
++typedef int8_t UBool;
++typedef double UDate;
++
++/* macOS ships ICU as libicucore with unversioned C symbols, the same names
++ * Windows' icu.dll exports. */
++#define ICU_FUNCS \
++    X(void, ucal_close, (void *cal)) \
++    X(int32_t, ucal_get, (const void *cal, int field, UErrorCode *status)) \
++    X(int32_t, ucal_getCanonicalTimeZoneID, (const UChar *id, int32_t len, UChar *result, int32_t capacity, \
++                                             UBool *is_system_id, UErrorCode *status)) \
++    X(int32_t, ucal_getDefaultTimeZone, (UChar *result, int32_t capacity, UErrorCode *status)) \
++    X(const char *, ucal_getTZDataVersion, (UErrorCode *status)) \
++    X(int32_t, ucal_getTimeZoneDisplayName, (const void *cal, int type, const char *locale, UChar *result, \
++                                             int32_t length, UErrorCode *status)) \
++    X(UBool, ucal_getTimeZoneTransitionDate, (const void *cal, int type, UDate *transition, UErrorCode *status)) \
++    X(UBool, ucal_inDaylightTime, (const void *cal, UErrorCode *status)) \
++    X(void *, ucal_open, (const UChar *zone, int32_t len, const char *locale, int type, UErrorCode *status)) \
++    X(void *, ucal_openTimeZoneIDEnumeration, (int type, const char *region, const int32_t *raw_offset, \
++                                               UErrorCode *status)) \
++    X(void, ucal_setMillis, (void *cal, UDate date, UErrorCode *status)) \
++    X(void, uenum_close, (void *en)) \
++    X(int32_t, uenum_count, (void *en, UErrorCode *status)) \
++    X(const UChar *, uenum_unext, (void *en, int32_t *length, UErrorCode *status))
++
++#define X(ret, name, args) static ret (*p_##name) args;
++ICU_FUNCS
++#undef X
++
++/* An ICU enumeration owns the string uenum_unext returns until the next call,
++ * so remember it for a caller whose buffer was too small. */
++struct enumeration
++{
++    void *icu;
++    const UChar *last;
++    int32_t length;
++};
++
++static void *ptr( UINT64 value )
++{
++    return (void *)(ULONG_PTR)value;
++}
++
++static NTSTATUS icu_init( void *args )
++{
++    const char *enable = getenv( ICU_ENABLE_VARIABLE );
++    void *icucore = NULL;
++
++    if (!enable || strcmp( enable, "1" ))
++    {
++        TRACE( "%s is not 1, icu.dll stays unavailable\n", ICU_ENABLE_VARIABLE );
++        return STATUS_NOT_SUPPORTED;
++    }
++#ifdef __APPLE__
++    icucore = dlopen( "/usr/lib/libicucore.A.dylib", RTLD_NOW | RTLD_LOCAL );
++#endif
++    if (!icucore)
++    {
++        ERR( "host ICU library not found\n" );
++        return STATUS_DLL_NOT_FOUND;
++    }
++#define X(ret, name, args) \
++    if (!(p_##name = dlsym( icucore, #name ))) \
++    { \
++        ERR( "host ICU lacks %s\n", #name ); \
++        dlclose( icucore ); \
++        return STATUS_ENTRYPOINT_NOT_FOUND; \
++    }
++    ICU_FUNCS
++#undef X
++    TRACE( "using the host ICU\n" );
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS icu_ucal_close( void *args )
++{
++    struct icu_params *params = args;
++    p_ucal_close( ptr( params->handle ) );
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS icu_ucal_get( void *args )
++{
++    struct icu_params *params = args;
++    params->ret = (UINT64)(INT64)p_ucal_get( ptr( params->handle ), (int)params->arg[0], ptr( params->arg[1] ) );
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS icu_ucal_getCanonicalTimeZoneID( void *args )
++{
++    struct icu_params *params = args;
++    params->ret = (UINT64)(INT64)p_ucal_getCanonicalTimeZoneID( ptr( params->arg[0] ), (int32_t)params->arg[1],
++                                                                ptr( params->arg[2] ), (int32_t)params->arg[3],
++                                                                ptr( params->arg[4] ), ptr( params->arg[5] ) );
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS icu_ucal_getDefaultTimeZone( void *args )
++{
++    struct icu_params *params = args;
++    params->ret = (UINT64)(INT64)p_ucal_getDefaultTimeZone( ptr( params->arg[0] ), (int32_t)params->arg[1],
++                                                            ptr( params->arg[2] ) );
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS icu_ucal_getTZDataVersion( void *args )
++{
++    struct icu_params *params = args;
++    const char *version = p_ucal_getTZDataVersion( ptr( params->arg[2] ) );
++    char *buffer = ptr( params->arg[0] );
++    size_t size = params->arg[1];
++
++    params->ret = 0;
++    if (version && strlen( version ) < size)
++    {
++        strcpy( buffer, version );
++        params->ret = 1;
++    }
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS icu_ucal_getTimeZoneDisplayName( void *args )
++{
++    struct icu_params *params = args;
++    params->ret = (UINT64)(INT64)p_ucal_getTimeZoneDisplayName( ptr( params->handle ), (int)params->arg[0],
++                                                                ptr( params->arg[1] ), ptr( params->arg[2] ),
++                                                                (int32_t)params->arg[3], ptr( params->arg[4] ) );
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS icu_ucal_getTimeZoneTransitionDate( void *args )
++{
++    struct icu_params *params = args;
++    params->ret = p_ucal_getTimeZoneTransitionDate( ptr( params->handle ), (int)params->arg[0],
++                                                    ptr( params->arg[1] ), ptr( params->arg[2] ) ) != 0;
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS icu_ucal_inDaylightTime( void *args )
++{
++    struct icu_params *params = args;
++    params->ret = p_ucal_inDaylightTime( ptr( params->handle ), ptr( params->arg[0] ) ) != 0;
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS icu_ucal_open( void *args )
++{
++    struct icu_params *params = args;
++    params->ret = (ULONG_PTR)p_ucal_open( ptr( params->arg[0] ), (int32_t)params->arg[1], ptr( params->arg[2] ),
++                                          (int)params->arg[3], ptr( params->arg[4] ) );
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS icu_ucal_openTimeZoneIDEnumeration( void *args )
++{
++    struct icu_params *params = args;
++    struct enumeration *en;
++
++    params->ret = 0;
++    if (!(en = calloc( 1, sizeof(*en) ))) return STATUS_NO_MEMORY;
++    if (!(en->icu = p_ucal_openTimeZoneIDEnumeration( (int)params->arg[0], ptr( params->arg[1] ),
++                                                      ptr( params->arg[2] ), ptr( params->arg[3] ) )))
++    {
++        free( en );
++        return STATUS_SUCCESS;
++    }
++    params->ret = (ULONG_PTR)en;
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS icu_ucal_setMillis( void *args )
++{
++    struct icu_params *params = args;
++    p_ucal_setMillis( ptr( params->handle ), params->date, ptr( params->arg[0] ) );
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS icu_uenum_close( void *args )
++{
++    struct icu_params *params = args;
++    struct enumeration *en = ptr( params->handle );
++
++    p_uenum_close( en->icu );
++    free( en );
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS icu_uenum_count( void *args )
++{
++    struct icu_params *params = args;
++    struct enumeration *en = ptr( params->handle );
++
++    params->ret = (UINT64)(INT64)p_uenum_count( en->icu, ptr( params->arg[0] ) );
++    return STATUS_SUCCESS;
++}
++
++/* Copy the last string into the caller's buffer, NUL-terminated, if it fits. */
++static void copy_last( struct enumeration *en, UChar *buffer, int32_t capacity )
++{
++    if (en->last && en->length < capacity)
++    {
++        memcpy( buffer, en->last, en->length * sizeof(UChar) );
++        buffer[en->length] = 0;
++    }
++}
++
++/* ret: the string's length, or -1 when uenum_unext returned NULL. */
++static NTSTATUS icu_uenum_unext( void *args )
++{
++    struct icu_params *params = args;
++    struct enumeration *en = ptr( params->handle );
++    int32_t length = 0;
++
++    en->last = p_uenum_unext( en->icu, &length, ptr( params->arg[2] ) );
++    en->length = en->last ? length : 0;
++    params->ret = en->last ? (UINT64)(INT64)length : (UINT64)-1;
++    copy_last( en, ptr( params->arg[0] ), (int32_t)params->arg[1] );
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS icu_uenum_copy_last( void *args )
++{
++    struct icu_params *params = args;
++
++    copy_last( ptr( params->handle ), ptr( params->arg[0] ), (int32_t)params->arg[1] );
++    return STATUS_SUCCESS;
++}
++
++const unixlib_entry_t __wine_unix_call_funcs[] =
++{
++    icu_init,
++    icu_ucal_close,
++    icu_ucal_get,
++    icu_ucal_getCanonicalTimeZoneID,
++    icu_ucal_getDefaultTimeZone,
++    icu_ucal_getTZDataVersion,
++    icu_ucal_getTimeZoneDisplayName,
++    icu_ucal_getTimeZoneTransitionDate,
++    icu_ucal_inDaylightTime,
++    icu_ucal_open,
++    icu_ucal_openTimeZoneIDEnumeration,
++    icu_ucal_setMillis,
++    icu_uenum_close,
++    icu_uenum_count,
++    icu_uenum_unext,
++    icu_uenum_copy_last,
++};
++
++C_ASSERT( ARRAYSIZE(__wine_unix_call_funcs) == unix_funcs_count );
++
++#ifdef _WIN64
++
++/* struct icu_params has the same layout for i386 callers. */
++const unixlib_entry_t __wine_unix_call_wow64_funcs[] =
++{
++    icu_init,
++    icu_ucal_close,
++    icu_ucal_get,
++    icu_ucal_getCanonicalTimeZoneID,
++    icu_ucal_getDefaultTimeZone,
++    icu_ucal_getTZDataVersion,
++    icu_ucal_getTimeZoneDisplayName,
++    icu_ucal_getTimeZoneTransitionDate,
++    icu_ucal_inDaylightTime,
++    icu_ucal_open,
++    icu_ucal_openTimeZoneIDEnumeration,
++    icu_ucal_setMillis,
++    icu_uenum_close,
++    icu_uenum_count,
++    icu_uenum_unext,
++    icu_uenum_copy_last,
++};
++
++C_ASSERT( ARRAYSIZE(__wine_unix_call_wow64_funcs) == unix_funcs_count );
++
++#endif /* _WIN64 */
+--- a/dlls/icu/unixlib.h
++++ b/dlls/icu/unixlib.h
+@@ -0,0 +1,62 @@
++/*
++ * ICU time zone functions, forwarded to the host ICU
++ *
++ * Copyright 2026 Open Window contributors
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with this library; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
++ */
++
++#include "wine/unixlib.h"
++
++/* Every field is 64 bits wide, so i386 (WoW64) and x86_64 callers share one
++ * layout and one table of entry points. Pointer arguments are caller
++ * addresses, which the Unix side dereferences directly. Calendar and
++ * enumeration handles are host pointers, kept by the PE side in its own
++ * wrapper objects. */
++struct icu_params
++{
++    UINT64 handle;
++    UINT64 arg[6];
++    double date;
++    UINT64 ret;
++};
++
++C_ASSERT( sizeof(struct icu_params) == 72 );
++
++enum icu_funcs
++{
++    unix_icu_init,
++    unix_ucal_close,
++    unix_ucal_get,
++    unix_ucal_getCanonicalTimeZoneID,
++    unix_ucal_getDefaultTimeZone,
++    unix_ucal_getTZDataVersion,
++    unix_ucal_getTimeZoneDisplayName,
++    unix_ucal_getTimeZoneTransitionDate,
++    unix_ucal_inDaylightTime,
++    unix_ucal_open,
++    unix_ucal_openTimeZoneIDEnumeration,
++    unix_ucal_setMillis,
++    unix_uenum_close,
++    unix_uenum_count,
++    unix_uenum_unext,
++    unix_uenum_copy_last,
++    unix_funcs_count
++};
++
++#define ICU_CALL( func, params ) WINE_UNIX_CALL( unix_ ## func, params )
++
++/* Native environment variable that enables icu.dll in a process. */
++#define ICU_ENABLE_VARIABLE "OPENWINDOW_ICU"
