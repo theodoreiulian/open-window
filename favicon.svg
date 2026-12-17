@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E2433"/>
+      <stop offset="100%" stop-color="#0D1017"/>
+    </linearGradient>
+    <linearGradient id="sky" x1="18" y1="12" x2="50" y2="52" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7DD3FC"/>
+      <stop offset="55%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#2563EB"/>
+    </linearGradient>
+    <linearGradient id="sash" x1="14" y1="14" x2="36" y2="50" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#DBEAFE"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#bg)"/>
+  <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="14.25" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1.5"/>
+  <rect x="15" y="13" width="34" height="38" rx="5" fill="url(#sky)"/>
+  <path d="M15 16.5C15 14.567 16.567 13 18.5 13H19L35 18.5C36.1 18.88 36.8 19.9 36.8 21.06V42.94C36.8 44.1 36.1 45.12 35 45.5L19 51H18.5C16.567 51 15 49.433 15 47.5V16.5Z" fill="url(#sash)"/>
+  <circle cx="31.5" cy="32" r="2" fill="#2563EB"/>
+</svg>
