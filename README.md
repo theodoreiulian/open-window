@@ -46,12 +46,15 @@ In the app:
 
 1. Create the `steam` bottle and install Steam from the welcome card.
 2. To use D3DMetal, open Settings and choose **Import D3DMetal…**, then select
-   the Game Porting Toolkit disk image.
+   a mounted or extracted Game Porting Toolkit directory (containing
+   `external/` and `wine/`, `lib/`, or `redist/lib/`). To import directly from
+   a `.dmg` disk image, run `runtime/import-d3dmetal.sh`.
 3. Click **Open Steam**, or **Play** on an installed game. The gear button
    next to **Play** holds that game's settings, such as its graphics backend.
 
-The same features are available from the `ow` command-line tool inside the app
-bundle (`Open Window.app/Contents/MacOS/ow`):
+Bottle, Steam, game and runtime management are available from the `ow`
+command-line tool inside the app bundle (`Open Window.app/Contents/MacOS/ow`);
+to import D3DMetal, use Settings or `runtime/import-d3dmetal.sh`:
 
 ```sh
 ow bottle create steam
@@ -87,7 +90,8 @@ Open Window writes only to these places, and `ow uninstall --all` (or
 **Remove All Open Window Data** in Settings) removes them:
 
 - `~/Library/Application Support/OpenWindow/` for bottles, imported D3DMetal and settings
-- `~/Library/Caches/OpenWindow/` for downloads and shader caches
+- `~/Library/Caches/OpenWindow/` for `downloads/`, `shaders/`, Steam artwork in
+  `headers/` and benchmark outputs in `bench/`
 - `~/Library/Logs/OpenWindow/` for logs
 
 macOS also keeps Metal shader caches in its own cache folder. Details are in
